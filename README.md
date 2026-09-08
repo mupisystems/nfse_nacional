@@ -125,6 +125,51 @@ print(f"Nota emitida: {resultado}")
 
 Consulte o arquivo [`examples/exemplo_basico.py`](examples/exemplo_basico.py) para um exemplo completo e comentado com todos os campos disponíveis.
 
+## 🔎 Preenchimento automático do tomador (opcional)
+
+Preencher os dados do tomador na mão é trabalhoso e sujeito a erros de digitação. Este SDK traz um recurso **opcional** que monta o objeto `Tomador` (com `Endereco`) a partir de um CPF ou CNPJ, consultando a API da [CPF.CNPJ](https://www.cpfcnpj.com.br). Quem não quiser usar o recurso continua montando o `Tomador` manualmente, sem nenhuma dependência adicional.
+
+O recurso é composto por três peças:
+
+- `PessoaLookup`: interface (ABC) de consulta, com os métodos `consultar_cpf` e `consultar_cnpj`, que devolvem um dicionário normalizado.
+- `CpfCnpjComBrLookup`: implementação de referência que consulta a API da CPF.CNPJ.
+- `TomadorResolver`: recebe qualquer `PessoaLookup` e devolve um `Tomador` já preenchido.
+
+```python
+from nfse import CpfCnpjComBrLookup, TomadorResolver
+
+# O token de testes público devolve dados fictícios
+lookup = CpfCnpjComBrLookup(token="5ae973d7a997af13f0aaf2bf60e65803")
+resolver = TomadorResolver(lookup)
+
+# Por CNPJ, por CPF ou deixando o resolver decidir pelo tamanho do documento
+tomador = resolver.por_cnpj("11.222.333/0001-81")
+tomador = resolver.por_cpf("123.456.789-09")
+tomador = resolver.por_documento("11222333000181")
+
+# O tomador resultante já pode ser usado direto no DPS
+```
+
+A escolha dos pacotes é configurável no construtor. Por padrão, CPF usa o pacote 3 (nome e endereço) e CNPJ usa o pacote 6 (endereço e situação no Simples Nacional):
+
+```python
+lookup = CpfCnpjComBrLookup(token="SEU_TOKEN", pacote_cpf=3, pacote_cnpj=6)
+```
+
+Como a interface é uma ABC, é simples trocar a fonte de dados (outra API, cache ou dados de teste) sem alterar o `TomadorResolver`, bastando fornecer outra implementação de `PessoaLookup`. Falhas de rede ou documentos não encontrados levantam `PessoaLookupError`.
+
+### Como obter o token
+
+1. Crie sua conta em [cpfcnpj.com.br](https://www.cpfcnpj.com.br).
+2. Acesse o painel em **API > Tokens** e gere um token.
+3. O token é vinculado ao IP de origem e informado no caminho da URL de consulta.
+
+Para desenvolvimento e testes, o token público `5ae973d7a997af13f0aaf2bf60e65803` devolve dados fictícios, sem consumir créditos.
+
+### Sobre a CPF.CNPJ
+
+A [CPF.CNPJ](https://www.cpfcnpj.com.br) é uma plataforma de consulta de dados cadastrais de pessoas físicas e jurídicas, com retorno imediato (D+0) e cobertura nacional. Além de nome e endereço, os pacotes de CNPJ trazem a situação cadastral e a informação de optante pelo Simples Nacional e SIMEI, úteis para a correta tributação da nota. O uso deste recurso é opcional e independente do restante do SDK.
+
 ## 📚 Documentação
 
 ### Componentes Principais
