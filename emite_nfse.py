@@ -67,6 +67,19 @@ CST_IBS_CBS_PADRAO = "000"          # Tributação integral
 C_CLASS_TRIB_PADRAO = "000001"      # Situações tributadas integralmente pelo IBS e CBS
 C_IND_OP_PADRAO = "100301"          # Serviços gerais em operação onerosa (CONFERIR no Anexo VIII)
 
+# ============================================================================
+# CARGA TRIBUTÁRIA APROXIMADA (Lei 12.741/2012) — grupo totTrib
+# ============================================================================
+# Percentuais aproximados dos tributos federais/estaduais/municipais, com
+# base na tabela do IBPT para o seu tipo de serviço. Enviados como <pTotTrib>
+# (percentual "cheio", 2 casas decimais: 9,8% => Decimal("9.8") => "9.80" no
+# XML — NÃO é fração, então não é "0.098"). Ajuste esses valores conforme a
+# tabela IBPT vigente para o seu NCM/serviço; os daqui embaixo são só os que
+# você informou nesta conversa.
+P_TOT_TRIB_FED_PADRAO = Decimal("9.8")   # 9,8% de tributos federais
+P_TOT_TRIB_EST_PADRAO = Decimal("0.0")   # 0,0% de tributos estaduais
+P_TOT_TRIB_MUN_PADRAO = Decimal("5.0")   # 5,0% de tributos municipais
+
 
 def main():
 
@@ -326,6 +339,12 @@ def emite_nf(arquivo, dados):
         tomador=tomador,
         # Grupo IBS/CBS (Reforma Tributária)
         ibscbs=ibscbs,
+        # Carga tributária aproximada (Lei 12.741/2012) — envia <pTotTrib>
+        # em vez do <vTotTrib> zerado. Lê do JSON se vier (p_tot_trib_fed/
+        # est/mun), senão usa os padrões definidos no topo do arquivo.
+        p_tot_trib_fed=Decimal(str(dados.get("p_tot_trib_fed", P_TOT_TRIB_FED_PADRAO))),
+        p_tot_trib_est=Decimal(str(dados.get("p_tot_trib_est", P_TOT_TRIB_EST_PADRAO))),
+        p_tot_trib_mun=Decimal(str(dados.get("p_tot_trib_mun", P_TOT_TRIB_MUN_PADRAO))),
     )
 
     # Visualizar o ID gerado automaticamente
@@ -357,4 +376,3 @@ def emite_nf(arquivo, dados):
 
 if __name__ == "__main__":
     main()
-

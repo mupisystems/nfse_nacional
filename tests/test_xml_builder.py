@@ -170,6 +170,69 @@ class TestXMLBuilder:
         tot_trib = root.find(".//nfse:totTrib", ns)
         assert tot_trib is not None
 
+    def _prestador_nao_sn(self, prestador_exemplo):
+        """Variante do prestador de exemplo, mas NÃO optante do Simples
+        Nacional — necessária pra exercitar os ramos vTotTrib/pTotTrib do
+        <xs:choice> em totTrib (prestador_exemplo é optante do SN, o que
+        sempre cai no terceiro ramo, pTotTribSN)."""
+        from dataclasses import replace
+
+        return replace(prestador_exemplo, optante_simples_nacional=False, p_tot_trib_sn=None)
+
+    def test_xml_tottrib_default_is_vtottrib(
+        self, xml_builder, prestador_exemplo, tomador_exemplo, servico_exemplo
+    ):
+        """Sem p_tot_trib_*, o comportamento padrão continua emitindo vTotTrib zerado"""
+        dps = DPS(
+            prestador=self._prestador_nao_sn(prestador_exemplo),
+            tomador=tomador_exemplo,
+            servicos=[servico_exemplo],
+            numero_rps="1",
+            serie_rps="00001",
+            data_emissao=datetime.now(),
+            c_loc_emi="3550308",
+        )
+        xml = xml_builder.build_dps_xml(dps, validate=False)
+        root = etree.fromstring(xml.encode("utf-8"))
+        ns = {"nfse": XMLBuilder.NS_NFSE}
+
+        tot_trib = root.find(".//nfse:totTrib", ns)
+        assert tot_trib.find("nfse:vTotTrib", ns) is not None
+        assert tot_trib.find("nfse:pTotTrib", ns) is None
+
+    def test_xml_tottrib_usa_ptottrib_quando_informado(
+        self, xml_builder, prestador_exemplo, tomador_exemplo, servico_exemplo
+    ):
+        """Com p_tot_trib_fed/est/mun preenchidos, emite <pTotTrib> em vez de <vTotTrib>"""
+        from decimal import Decimal
+
+        dps = DPS(
+            prestador=self._prestador_nao_sn(prestador_exemplo),
+            tomador=tomador_exemplo,
+            servicos=[servico_exemplo],
+            numero_rps="1",
+            serie_rps="00001",
+            data_emissao=datetime.now(),
+            c_loc_emi="3550308",
+            p_tot_trib_fed=Decimal("9.8"),
+            p_tot_trib_est=Decimal("0.0"),
+            p_tot_trib_mun=Decimal("5.0"),
+        )
+        xml = xml_builder.build_dps_xml(dps, validate=False)
+        root = etree.fromstring(xml.encode("utf-8"))
+        ns = {"nfse": XMLBuilder.NS_NFSE}
+
+        tot_trib = root.find(".//nfse:totTrib", ns)
+        p_tot_trib = tot_trib.find("nfse:pTotTrib", ns)
+        assert p_tot_trib is not None
+        assert tot_trib.find("nfse:vTotTrib", ns) is None
+
+        # Formato: percentual "cheio" com 2 casas decimais (9.8% => "9.80",
+        # NUNCA a fração "0.098"; 5% => "5.00", nunca "0.05")
+        assert p_tot_trib.find("nfse:pTotTribFed", ns).text == "9.80"
+        assert p_tot_trib.find("nfse:pTotTribEst", ns).text == "0.00"
+        assert p_tot_trib.find("nfse:pTotTribMun", ns).text == "5.00"
+
     def test_xml_without_tomador(self, xml_builder, prestador_exemplo, servico_exemplo):
         """Testa a geração de XML sem tomador (opcional)"""
         # Verifica se o schema foi carregado

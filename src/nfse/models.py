@@ -171,6 +171,23 @@ class DPS:
     trib_issqn: int = 1  # 1-Operação tributável, 2-Imunidade, 3-Exportação, 4-Não Incidência
     ibscbs: Optional[IBSCBS] = None  # Grupo IBSCBS declarado pelo emitente (Reforma Tributária)
 
+    # Grupo totTrib (TCTribTotal) — carga tributária aproximada (Lei 12.741/2012).
+    # É um CHOICE no XSD: informe vTotTrib (valores em R$) OU pTotTrib
+    # (percentuais) OU pTotTribSN (só p/ optante do Simples) — nunca mais de
+    # um ao mesmo tempo. Preencher os três "p_tot_trib_*" abaixo faz o
+    # xml_builder emitir <pTotTrib> em vez do <vTotTrib> zerado; se nenhum
+    # for informado (e o prestador não for optante do SN), o comportamento
+    # padrão de emitir <vTotTrib> com zeros é mantido, como já era.
+    p_tot_trib_fed: Optional[Decimal] = None  # % aproximado de tributos federais
+    p_tot_trib_est: Optional[Decimal] = None  # % aproximado de tributos estaduais
+    p_tot_trib_mun: Optional[Decimal] = None  # % aproximado de tributos municipais
+    # Valores em R$ do vTotTrib, só usados quando os "p_tot_trib_*" acima
+    # não forem informados e o prestador não for optante do Simples
+    # Nacional. Mantém "0.00" por padrão, igual ao comportamento anterior.
+    v_tot_trib_fed: Optional[Decimal] = None
+    v_tot_trib_est: Optional[Decimal] = None
+    v_tot_trib_mun: Optional[Decimal] = None
+
     def get_id(self) -> str:
         """
         Constrói o ID do elemento infDPS conforme a regra:

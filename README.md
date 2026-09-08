@@ -12,6 +12,8 @@ SDK Python para integração com a API de emissão de Notas Fiscais de Serviço 
 - [Instalação](#-instalação)
 - [Uso Rápido](#-uso-rápido)
 - [Reforma Tributária: IBS e CBS](#-reforma-tributária-ibs-e-cbs)
+- [Carga Tributária Aproximada (pTotTrib)](#-carga-tributária-aproximada-ptottrib)
+- [Salvando o XML Enviado (Depuração)](#-salvando-o-xml-enviado-depuração)
 - [Documentação](#-documentação)
 - [Estrutura do Projeto](#-estrutura-do-projeto)
 - [Desenvolvimento](#-desenvolvimento)
@@ -23,6 +25,8 @@ SDK Python para integração com a API de emissão de Notas Fiscais de Serviço 
 
 - ✅ **Conformidade com XSD**: Geração de XML validado contra o schema oficial
 - ✅ **Reforma Tributária (IBS/CBS)**: Suporte ao grupo `IBSCBS` do leiaute v1.01
+- ✅ **Carga Tributária Aproximada**: Suporte a `pTotTrib` (percentuais) além do `vTotTrib` (valores em R$) — Lei 12.741/2012
+- ✅ **Depuração Facilitada**: Opção de salvar em disco o XML assinado antes do envio (`salvar_xml_em`)
 - ✅ **Assinatura Digital**: Suporte a certificados A1 (.pfx) para assinatura XML
 - ✅ **Autenticação Automática**: Autenticação via certificado digital (sem necessidade de API keys)
 - ✅ **Validação Integrada**: Validação XSD antes do envio
@@ -328,6 +332,90 @@ produção real.**
 | `IBSCBSTributacao` | `TCRTCInfoTributosSitClas` | Grupo `gIBSCBS`: CST, cClassTrib, crédito presumido, tributação regular e diferimento |
 | `IBSCBSDestinatario` | `TCRTCInfoDest` | Destinatário do serviço (obrigatório quando `ind_dest="1"`) |
 
+## 💰 Carga Tributária Aproximada (pTotTrib)
+
+Todo DPS precisa informar, em `<valores><trib><totTrib>`, a carga tributária
+aproximada exigida pela Lei 12.741/2012 ("Lei da Transparência Fiscal"). O
+XSD define esse grupo como um **`<xs:choice>`**: só é permitido enviar **um**
+dos três ramos abaixo — nunca mais de um ao mesmo tempo.
+
+| Ramo | Quando usar | Modelo |
+|---|---|---|
+| `pTotTribSN` | Prestador optante do Simples Nacional | `Prestador.p_tot_trib_sn` |
+| `pTotTrib` | Percentuais aproximados (federal/estadual/municipal), com base na tabela do IBPT | `DPS.p_tot_trib_fed`, `p_tot_trib_est`, `p_tot_trib_mun` |
+| `vTotTrib` | Valores aproximados em R$ | `DPS.v_tot_trib_fed`, `v_tot_trib_est`, `v_tot_trib_mun` |
+
+O `XMLBuilder` escolhe o ramo automaticamente: se o prestador for optante do
+SN com `p_tot_trib_sn` preenchido, usa `pTotTribSN`; senão, se os três
+`p_tot_trib_*` da DPS estiverem preenchidos, usa `pTotTrib`; caso contrário,
+usa `vTotTrib` (zerado por padrão, ou com os valores de `v_tot_trib_*` se
+informados) — esse é o comportamento padrão de sempre, mantido para não
+quebrar código existente.
+
+```python
+from decimal import Decimal
+from src.nfse.models import DPS
+
+dps = DPS(
+    prestador=prestador,
+    servicos=[servico],
+    tomador=tomador,
+    # ... demais campos ...
+    p_tot_trib_fed=Decimal("9.8"),   # 9,8% de tributos federais
+    p_tot_trib_est=Decimal("0.0"),   # 0,0% de tributos estaduais
+    p_tot_trib_mun=Decimal("5.0"),   # 5,0% de tributos municipais
+)
+```
+
+Gera:
+
+```xml
+<totTrib>
+  <pTotTrib>
+    <pTotTribFed>9.80</pTotTribFed>
+    <pTotTribEst>0.00</pTotTribEst>
+    <pTotTribMun>5.00</pTotTribMun>
+  </pTotTrib>
+</totTrib>
+```
+
+> ⚠️ **Pegadinha de formato**: os campos de `pTotTrib` (tipo `TSDec3V2` do
+> XSD) são o percentual **"cheio"**, com até 3 dígitos inteiros e 2 casas
+> decimais — **não** uma fração. **9,8% é `Decimal("9.8")` → `"9.80"`**, e
+> **não** `Decimal("0.098")`. **5% é `Decimal("5.0")` → `"5.00"`**, e não
+> `Decimal("0.05")`. É o mesmo formato que o `pAliq` (alíquota do ISSQN) já
+> usa em `tribMun` — vale conferir se sua alíquota de ISS também está sendo
+> enviada como percentual "cheio" (`5.00`) e não como fração (`0.05`).
+>
+> Esses percentuais dependem do seu tipo de serviço na tabela do IBPT —
+> **confirme com seu contador** antes de generalizar um valor fixo para
+> todos os serviços emitidos.
+
+## 💾 Salvando o XML Enviado (Depuração)
+
+Para depurar um DPS rejeitado pela API, é útil ter em mãos o XML exato que
+foi enviado — já assinado, com o mesmo conteúdo que passa pela compressão
+gzip/base64. `NFSeEmissor.emitir_nota()` aceita o parâmetro opcional
+`salvar_xml_em` para isso:
+
+```python
+resultado = emissor.emitir_nota(
+    dps,
+    validate_xml=False,
+    salvar_xml_em="./xml_enviados/",  # ou um arquivo específico: "./xml_enviados/nota.xml"
+)
+```
+
+O XML é salvo **antes** da chamada à API — então o arquivo fica disponível
+mesmo se o DPS for rejeitado. Se `salvar_xml_em` apontar para uma pasta
+(termina em `/`, já existe como diretório, ou não tem extensão de arquivo),
+o SDK cria a pasta se necessário e salva com o nome `{ID do DPS}.xml`; se
+apontar para um caminho de arquivo específico, salva ali. Sem esse
+parâmetro (padrão), nada é salvo em disco — comportamento inalterado.
+
+> ⚠️ Os arquivos salvos contêm dados pessoais do tomador (CPF, endereço) —
+> adicione a pasta escolhida ao `.gitignore` antes de commitar.
+
 ## 📚 Documentação
 
 ### Componentes Principais
@@ -423,6 +511,8 @@ Erros de validação XSD costumam vir do formato dos códigos. Os mais comuns:
 | `CST` | `IBSCBSTributacao.cst` | 3 dígitos | `000` |
 | `cClassTrib` | `IBSCBSTributacao.c_class_trib` | 6 dígitos | `000001` |
 | `cIndOp` | `IBSCBS.c_ind_op` | 6 dígitos | `100301` |
+| `pAliq` | `Tributo.aliquota` | percentual "cheio", 2 casas decimais | `5.00` (não `0.05`) |
+| `pTotTribFed/Est/Mun` | `DPS.p_tot_trib_fed/est/mun` | percentual "cheio", 2 casas decimais | `9.80` (não `0.098`) |
 | `Id` do `infDPS` | gerado por `DPS.get_id()` | `DPS` + 42 dígitos | — |
 
 > 💡 Ao ler valores de fontes externas (JSON, CSV, ERP), use
@@ -586,6 +676,30 @@ Contribuições são muito bem-vindas! Este é um projeto open source e estamos 
 - ⚡ Otimizações de performance
 
 ## 📝 Mudanças recentes
+
+### Suporte a pTotTrib e utilitários de depuração
+
+**Adicionado**
+
+- `DPS` ganhou os campos `p_tot_trib_fed`, `p_tot_trib_est`, `p_tot_trib_mun`
+  (percentuais) e `v_tot_trib_fed`, `v_tot_trib_est`, `v_tot_trib_mun`
+  (valores em R$) para o grupo `totTrib`. O `XMLBuilder` agora escolhe
+  corretamente entre os três ramos do `<xs:choice>` (`pTotTribSN` / `pTotTrib`
+  / `vTotTrib`) em vez de sempre emitir `vTotTrib` zerado. Veja
+  [Carga Tributária Aproximada](#-carga-tributária-aproximada-ptottrib).
+- `NFSeEmissor.emitir_nota()` ganhou o parâmetro opcional `salvar_xml_em`,
+  que salva em disco o XML assinado antes do envio — útil para depurar
+  DPS rejeitados pela API. Veja
+  [Salvando o XML Enviado](#-salvando-o-xml-enviado-depuração).
+- 2 testes novos em `tests/test_xml_builder.py` cobrindo os ramos
+  `vTotTrib`/`pTotTrib` e o formato percentual correto (`9.80`, não `0.098`).
+
+**Corrigido**
+
+- Nenhuma correção incompatível nesta rodada — os dois recursos acima são
+  aditivos: sem `salvar_xml_em` ou sem os `p_tot_trib_*`/`v_tot_trib_*`,
+  o comportamento é idêntico ao anterior (nada salvo em disco, `vTotTrib`
+  zerado).
 
 ### Suporte ao leiaute v1.01 (Reforma Tributária)
 

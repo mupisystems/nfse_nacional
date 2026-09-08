@@ -506,21 +506,47 @@ class XMLBuilder:
         # Por enquanto, deixamos vazio (opcional)
 
         # totTrib - Totais de tributos (obrigatório conforme validação)
+        #
+        # ATENÇÃO: <totTrib> é um <xs:choice> no XSD — só UM dos ramos pode
+        # aparecer (pTotTribSN, pTotTrib ou vTotTrib), nunca mais de um.
         tot_trib = etree.SubElement(trib, f"{{{self.NS_NFSE}}}totTrib")
-        if dps.prestador.optante_simples_nacional:
-            if dps.prestador.p_tot_trib_sn is not None:
-                etree.SubElement(tot_trib, f"{{{self.NS_NFSE}}}pTotTribSN").text = self._format_decimal(
-                    dps.prestador.p_tot_trib_sn
-                )
+        tem_percentual = (
+            dps.p_tot_trib_fed is not None
+            or dps.p_tot_trib_est is not None
+            or dps.p_tot_trib_mun is not None
+        )
+        if dps.prestador.optante_simples_nacional and dps.prestador.p_tot_trib_sn is not None:
+            etree.SubElement(tot_trib, f"{{{self.NS_NFSE}}}pTotTribSN").text = self._format_decimal(
+                dps.prestador.p_tot_trib_sn
+            )
+        elif tem_percentual:
+            # pTotTrib (TCTribTotalPercent) — valores PERCENTUAIS diretos,
+            # com 2 casas decimais (ex.: 9,8% => "9.80", não "0.098"; 5%
+            # => "5.00", não "0.05"). Os 3 campos são obrigatórios juntos
+            # nesse ramo do XSD; um que não vier é tratado como 0%.
+            p_tot_trib = etree.SubElement(tot_trib, f"{{{self.NS_NFSE}}}pTotTrib")
+            etree.SubElement(
+                p_tot_trib, f"{{{self.NS_NFSE}}}pTotTribFed"
+            ).text = self._format_decimal(dps.p_tot_trib_fed or Decimal("0"))
+            etree.SubElement(
+                p_tot_trib, f"{{{self.NS_NFSE}}}pTotTribEst"
+            ).text = self._format_decimal(dps.p_tot_trib_est or Decimal("0"))
+            etree.SubElement(
+                p_tot_trib, f"{{{self.NS_NFSE}}}pTotTribMun"
+            ).text = self._format_decimal(dps.p_tot_trib_mun or Decimal("0"))
         else:
-            # Se não for optante do SN
+            # Comportamento padrão (igual ao anterior): vTotTrib em R$,
+            # zerado a menos que os campos v_tot_trib_* sejam informados.
             vTotTrib = etree.SubElement(tot_trib, f"{{{self.NS_NFSE}}}vTotTrib")
-            etree.SubElement(vTotTrib, f"{{{self.NS_NFSE}}}vTotTribFed").text = "0.00"
-            etree.SubElement(vTotTrib, f"{{{self.NS_NFSE}}}vTotTribEst").text = "0.00"
-            etree.SubElement(vTotTrib, f"{{{self.NS_NFSE}}}vTotTribMun").text = "0.00"
-
-            # Se não for optante do SN ou não tiver p_tot_trib_sn, usa indTotTrib=0
-            #etree.SubElement(tot_trib, f"{{{self.NS_NFSE}}}indTotTrib").text = "0"
+            etree.SubElement(
+                vTotTrib, f"{{{self.NS_NFSE}}}vTotTribFed"
+            ).text = self._format_decimal(dps.v_tot_trib_fed or Decimal("0"))
+            etree.SubElement(
+                vTotTrib, f"{{{self.NS_NFSE}}}vTotTribEst"
+            ).text = self._format_decimal(dps.v_tot_trib_est or Decimal("0"))
+            etree.SubElement(
+                vTotTrib, f"{{{self.NS_NFSE}}}vTotTribMun"
+            ).text = self._format_decimal(dps.v_tot_trib_mun or Decimal("0"))
 
     def validate_xml(self, xml_string: str) -> bool:
         """
